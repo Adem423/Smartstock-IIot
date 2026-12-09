@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SmartStock : simulation 3D du dépôt</title>
+<style>
+:root{--bg:#cfd9df;--fg:#1b2630;--pn:rgba(255,255,255,.93);--ac:#176684;--mu:#566773;color-scheme:light dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--fg:#e6edf2;--pn:rgba(17,29,39,.93);--ac:#62bddb;--mu:#9bb0bd}}
+:root[data-theme="dark"]{--fg:#e6edf2;--pn:rgba(17,29,39,.93);--ac:#62bddb;--mu:#9bb0bd}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.p{position:absolute;background:var(--pn);border-radius:10px;padding:10px 14px;box-shadow:0 1px 10px rgba(0,0,0,.18)}
+#t{top:10px;left:10px;max-width:calc(54vw - 20px)}
+#t b{display:block;font-size:15px}
+#t span{color:var(--mu);font-size:12px}
+#t div{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:12px;color:var(--fg);background:transparent;border:1px solid var(--mu);border-radius:6px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--ac);color:var(--ac)}
+button:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#s{top:10px;right:10px;width:236px;max-width:42vw}
+#s h2{margin:0 0 6px;font-size:13px}
+.r{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid rgba(128,128,128,.25)}
+.r b{font-variant-numeric:tabular-nums}
+#lg{margin-top:8px;font-size:11px;color:var(--mu);max-height:132px;overflow:hidden}
+#lg div{padding:1px 0}
+#lg div:first-child{color:var(--fg)}
+#c{left:10px;right:10px;bottom:10px;max-width:640px}
+#c b{display:block;font-size:16px;margin-bottom:2px}
+@media (max-width:560px){#lg{display:none}#c b{font-size:14px}#c{font-size:12.5px}}
+</style>
+</head>
+<body>
+<div class="p" id="t">
+  <b>SmartStock : dépôt intelligent</b>
+  <span id="md">Connecté directement au site web (sans Firebase)</span>
+  <div>
+    <button id="re">Rejouer</button>
+    <button id="sp">Vitesse ×1</button>
+  </div>
+</div>
+
+<div class="p" id="s">
+  <h2>Stock en direct</h2>
+  <div id="st"></div>
+  <div id="lg"></div>
+</div>
+
+<div class="p" id="c">
+  <b id="ct"></b>
+  <span id="cx"></span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ===================== BASE 3D ===================== */
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfd9df);scene.fog=new THREE.Fog(0xcfd9df,55,120);
+const camera=new THREE.PerspectiveCamera(48,1,.1,200);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.insertBefore(renderer.domElement,document.body.firstChild);
+function rs(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.fov=w<h?72:48;camera.updateProjectionMatrix()}
+addEventListener('resize',rs);rs();
+scene.add(new THREE.HemisphereLight(0xffffff,0x778899,.9));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(-6,24,14);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);Object.assign(dl.shadow.camera,{left:-34,right:34,top:24,bottom:-24,near:1,far:75});scene.add(dl);
+
+const V={v:1};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms/V.v));
+const an=(d,f)=>new Promise(r=>{const t0=performance.now();(function s(n){const k=Math.min(1,Math.max(0,(n-t0)/(d/V.v)));f(k);k<1?requestAnimationFrame(s):r()})(t0)});
+const tw=(o,to,d)=>{const f=o.position.clone();return an(d,k=>{k=k*k*(3-2*k);o.position.set(f.x+((to.x??f.x)-f.x)*k,f.y+((to.y??f.y)-f.y)*k,f.z+((to.z??f.z)-f.z)*k)})};
+const tgt={position:new THREE.Vector3(-5,0,-2)};camera.position.set(-5,14,20);
+let fol=false;const follow=()=>{fol=true};
+const cam=(px,py,pz,tx,ty,tz,d)=>{fol=false;return Promise.all([tw(camera,{x:px,y:py,z:pz},d),tw(tgt,{x:tx,y:ty,z:tz},d)])};
+const OV=[-5,14,20,-5,0,-2];
+
+const mat=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.75,metalness:.05},o||{}));
+function box(w,h,d,c,x,y,z,p,o){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c,o));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;(p||scene).add(m);return m}
+function cyl(rt,rb,h,c,x,y,z,p,o,rx){const g=new THREE.CylinderGeometry(rt,rb,h,18);if(rx)g.rotateX(Math.PI/2);const m=new THREE.Mesh(g,mat(c,o));m.position.set(x,y,z);m.castShadow=true;(p||scene).add(m);return m}
+function label(txt,bg,sc){const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');x.fillStyle=bg||'rgba(18,30,40,.9)';x.fillRect(0,0,512,128);x.fillStyle='#fff';let f=50;x.font='bold '+f+'px system-ui,sans-serif';while(x.measureText(txt).width>480&&f>20){f-=2;x.font='bold '+f+'px system-ui,sans-serif'}x.textAlign='center';x.textBaseline='middle';x.fillText(txt,256,66);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthTest:false}));s.scale.set(3.6*(sc||1),.9*(sc||1),1);s.renderOrder=5;return s}
+
+/* ===================== DÉCOR (4 ZONES ALIGNÉES AVEC LE SITE) ===================== */
+box(76,.2,34,0xaab4ba,0,-.1,-1);
+box(66,.02,.14,0xe8c11a,0,.01,-.2);box(66,.02,.14,0xe8c11a,0,.01,2.2);
+box(76,10,.4,0xe3e9ec,0,5,-10.2);box(76,.7,.45,0x176684,0,1.4,-10.2);
+for(let x=-24;x<=24;x+=8)box(4,1.8,.1,0xbfe3f2,x,6.5,-9.95,null,{emissive:0x8cc9e3,emissiveIntensity:.6});
+
+const Z={
+  A:{x:-9.5,n:'Boissons',s:[]},
+  B:{x:-3.0,n:'Réfrigéré',s:[]},
+  C:{x:3.5,n:'Alimentaire',s:[]},
+  D:{x:10.0,n:'Non alimentaire',s:[]}
+};
+const OR=0xe8761b;
+for(const k in Z){
+  const x=Z[k].x;
+  [-2.4,2.4].forEach(dx=>[-7.1,-3.9].forEach(dz=>box(.14,4.6,.14,OR,x+dx,2.3,dz)));
+  [.48,2.3].forEach(y=>{box(5,.1,3.4,0x8d979e,x,y,-5.5);box(5.1,.14,.1,OR,x,y,-3.82);box(5.1,.14,.1,OR,x,y,-7.18)});
+  for(let i=0;i<3;i++)box(1.1+.1*i,.9,1,0xb58a5a,x-1.6+i*1.6,2.8,-5.8);
+  const l=label('Zone '+k+' · '+Z[k].n+(k==='B'?' · 4 °C':''),'rgba(18,30,40,.9)',1.1);
+  l.position.set(x,5.4,-5.5);scene.add(l);
+}
+const cold=box(5.4,4.7,3.8,0x9fd6f0,Z.B.x,2.35,-5.5,null,{transparent:true,opacity:.12,depthWrite:false});cold.castShadow=false;
+
+const truck=new THREE.Group();scene.add(truck);
+box(6.2,.1,2.7,0xdfe5e8,-3.1,.5,0,truck);box(6.2,.12,2.7,0xf3f6f7,-3.1,3.25,0,truck);
+[-1.3,1.3].forEach(z=>box(6.2,2.7,.1,0xf3f6f7,-3.1,1.9,z,truck));box(.1,2.7,2.7,0xf3f6f7,-6.2,1.9,0,truck);
+box(6.22,.3,2.72,0x176684,-3.1,.8,0,truck);box(2.1,2.3,2.6,0x176684,-7.3,1.35,0,truck);box(.1,1,2.2,0x9fd6f0,-8.4,1.8,0,truck);
+[-1.3,-4.6,-7.3].forEach(x=>[-1.3,1.3].forEach(z=>cyl(.45,.45,.35,0x1b2126,x,.45,z,truck,null,true)));
+const door=new THREE.Group();door.position.set(0,3.2,0);truck.add(door);box(.08,2.7,2.5,0xdfe5e8,0,-1.35,0,door);
+truck.position.set(-18.2,0,3.5);
+door.rotation.z=Math.PI/2;
+
+box(6,.55,1.2,0x2f363c,-15.6,.275,3.5);[2.85,4.15].forEach(z=>box(6,.1,.08,OR,-15.6,.6,z));
+[2.6,4.4].forEach(z=>box(.18,2.4,.18,0x303a43,-14.6,1.2,z));box(.3,.22,2.1,0x303a43,-14.6,2.4,3.5);
+const gl=label('Portique RFID','rgba(23,102,132,.95)',.8);gl.position.set(-14.6,3.4,3.5);scene.add(gl);
+const laser=box(.03,.03,1.5,0xff2a2a,-14.6,1,3.5,null,{emissive:0xff0000,emissiveIntensity:1});laser.castShadow=false;laser.visible=false;
+box(3.4,.06,2.6,0x44b36b,15.2,.03,4.5);const pl=label('Expédition','rgba(30,120,70,.95)',.8);pl.position.set(15.2,2.4,4.5);scene.add(pl);
+
+/* ===================== ROBOT ===================== */
+const robot=new THREE.Group(),wh=[];
+box(1.7,.3,1.3,0x176684,0,.33,0,robot);box(.6,.3,.04,0x0b1217,0,.36,-.66,robot,{emissive:0x2bd4ff,emissiveIntensity:.35});
+[[-.75,-.5],[.75,-.5],[-.75,.5],[.75,.5]].forEach(([x,z])=>{const g=new THREE.CylinderGeometry(.24,.24,.2,16);g.rotateZ(Math.PI/2);const m=new THREE.Mesh(g,mat(0x1b2126));m.position.set(x,.24,z);m.castShadow=true;robot.add(m);wh.push(m)});
+box(.12,1.6,.12,0x303a43,0,1.3,.55,robot);
+const led=box(.18,.18,.18,0x2bd4ff,0,2.15,.55,robot,{emissive:0x2bd4ff,emissiveIntensity:1});
+const lift=new THREE.Group();robot.add(lift);box(1.5,.06,1.2,0x303a43,0,.5,0,lift);box(1.5,.2,.06,0xe8c11a,0,.58,-.58,lift);
+robot.position.set(-13,0,4.9);scene.add(robot);
+const py=()=>.53+lift.position.y;let carry=null;
+const lf=(y,d)=>{const a=lift.position.y;return an(d,k=>lift.position.y=a+(y-a)*k)};
+function turn(a){const f=robot.rotation.y;let d=a-f;d=Math.atan2(Math.sin(d),Math.cos(d));return an(450,k=>{k=k*k*(3-2*k);robot.rotation.y=f+d*k})}
+async function seg(x,z){const dx=x-robot.position.x,dz=z-robot.position.z;if(Math.hypot(dx,dz)<.05)return;await turn(Math.atan2(-dx,-dz));await tw(robot,{x,z},Math.hypot(dx,dz)*110+150)}
+async function go(x,z){if(robot.position.z>2.5&&robot.position.x<-12)await seg(-11.4,robot.position.z);await seg(robot.position.x,1);await seg(x,1);await seg(x,z)}
+const atHome=()=>Math.hypot(robot.position.x+13,robot.position.z-4.9)<.1;
+const goHome=async()=>{await go(-11.4,4.9);await seg(-13,4.9);await turn(0)};
+
+/* ===================== PRODUITS ET STOCK ===================== */
+const ITEMS=[];
+const dt=s=>{const a=s.split('/');return new Date(+a[2],+a[1]-1,+a[0])};
+const dts=i=>i.e?+dt(i.e):9e15;
+function mkProd(it){const g=new THREE.Group();
+ if(it.t==='y'){box(1.1,.2,.8,0xdfe7ea,0,.1,0,g);for(let i=0;i<3;i++)for(let j=0;j<2;j++){const x=-.33+i*.33,z=-.2+j*.4;cyl(.14,.1,.34,0xffffff,x,.37,z,g);cyl(.145,.145,.06,[0xe34a6f,0x5aa9e6,0xf2a93b][i],x,.57,z,g)}}
+ else if(it.t==='m'){box(1.1,.75,.8,0xd9a441,0,.375,0,g);box(1.12,.18,.82,0xc0392b,0,.5,0,g);box(.6,.25,.02,0xffffff,-.15,.3,.41,g)}
+ else if(it.t==='e'){box(1.1,.04,.8,0xcfd8dc,0,.02,0,g);for(let i=0;i<3;i++)for(let j=0;j<2;j++){const x=-.33+i*.33,z=-.2+j*.4;cyl(.16,.16,.6,0x74c0ee,x,.34,z,g,{transparent:true,opacity:.75});cyl(.07,.07,.1,0xffffff,x,.69,z,g)}}
+ else{box(1.1,.68,.8,0x7c3aed,0,.34,0,g);box(1.12,.14,.82,0xede9fe,0,.5,0,g)}
+ const tg=box(.28,.28,.02,0xffffff,.38,.3,.42,g,{emissive:0x2bd4ff,emissiveIntensity:.6});tg.userData.keep=1;
+ const days=it.e?(dt(it.e)-Date.now())/864e5:999;
+ const lm=new THREE.Mesh(new THREE.SphereGeometry(.1,12,12),new THREE.MeshBasicMaterial({color:!it.e?0x8aa0ad:days<=14?0xd9534f:days<=30?0xf0ad4e:0x5cb85c}));lm.position.set(0,1.05,0);g.add(lm);
+ scene.add(g);return g}
+const hl=(m,on)=>m.traverse(o=>{if(o.material&&o.material.emissive&&!o.userData.keep)o.material.emissive.setHex(on?0x553300:0)});
+function slot(z,it){
+ let i=0;while(z.s[i]&&i<5)i++;
+ if(z.s[i]){z.s[i].st='sorti';scene.remove(z.s[i].m)}
+ z.s[i]=it;it.sl=i;
+ return{x:z.x+((i%3)-1)*1.6,z:-4.9-(i>2?1.3:0)}
+}
+const libere=it=>{const z=Z[it.z];if(z.s[it.sl]===it)z.s[it.sl]=null};
+let clk=480;const stamp=()=>{clk+=3;return String(Math.floor(clk/60)).padStart(2,'0')+':'+String(clk%60).padStart(2,'0')};
+function log(t){const d=document.createElement('div');d.textContent=stamp()+'  '+t;$('lg').prepend(d);while($('lg').children.length>7)$('lg').lastChild.remove()}
+function refresh(){$('st').innerHTML=Object.keys(Z).map(k=>'<div class="r"><span>Zone '+k+' · '+Z[k].n+'</span><b>'+ITEMS.filter(i=>i.st==='stock'&&i.z===k).length+'</b></div>').join('')}
+const cap=(t,x)=>{$('ct').textContent=t;$('cx').textContent=x};
+let pulse=null,expN=0;const exped=[];
+
+function seedStockItem(it){
+ it.m=mkProd(it);
+ const p=slot(Z[it.z],it);
+ it.m.position.set(p.x,.53,p.z);
+ it.st='stock';
+ ITEMS.push(it);
+ refresh();
+}
+
+/* ===================== MOUVEMENTS ===================== */
+async function entree(e){
+ const it={id:e.rfid,t:e.t,z:e.z,n:e.n,e:e.e};ITEMS.push(it);
+ const home=atHome()?Promise.resolve():goHome();
+ it.m=mkProd(it);it.m.position.set(-19.4,.55,3.5);it.m.scale.setScalar(.01);
+ cap('Réception : lecture RFID','Le produit passe sous le portique. L’étiquette donne l’identifiant et la date d’expiration.');
+ cam(-11,4.4,9.2,-15.5,1,3.5,1000);
+ await an(350,k=>it.m.scale.setScalar(.01+.99*k));
+ await tw(it.m,{x:-14.6},1100);
+ laser.visible=true;
+ const lb=label('RFID '+it.id+' · '+it.n,'rgba(23,102,132,.95)',1.15);lb.position.set(-14.6,3.1,3.5);scene.add(lb);
+ await an(1200,k=>laser.position.y=1.15+.65*Math.sin(k*Math.PI*4));
+ laser.visible=false;scene.remove(lb);log('LECTURE RFID '+it.id+' · '+it.n+(it.e?' · exp. '+it.e:''));
+ await tw(it.m,{x:-13},600);
+ await home;await turn(0);
+ await tw(it.m,{y:py(),z:4.9},500);carry=it.m;
+ const z=Z[it.z],p=slot(z,it);
+ cap('Affectation à la zone '+it.z,'Le robot transporte « '+it.n+' » vers la zone '+it.z+' ('+z.n+').');
+ lf(.3,600);follow();await go(z.x,-2.8);
+ carry=null;
+ await tw(it.m,{x:p.x,y:1.5,z:p.z},550);await tw(it.m,{y:.53},300);await lf(0,350);
+ it.st='stock';refresh();log('ENTRÉE RFID '+it.id+' · zone '+it.z+' · En stock');
+}
+
+async function sortie(e){
+ const z=Z[e.z];
+ let st=ITEMS.filter(i=>i.st==='stock'&&i.z===e.z).sort((a,b)=>dts(a)-dts(b));
+ if(!st.length){
+  seedStockItem({id:e.rfid||'RFID',t:e.t||'y',z:e.z,n:e.n||z.n,e:e.e||null});
+  st=ITEMS.filter(i=>i.st==='stock'&&i.z===e.z).sort((a,b)=>dts(a)-dts(b));
+ }
+ const fe=st[0];
+ const w=st.find(i=>String(i.id).toUpperCase()===String(e.rfid||'').toUpperCase())||fe;
+ const ok=dts(w)===dts(fe);
+ cap('Prélèvement FEFO demandé','Zone '+e.z+' ('+z.n+') : le robot récupère le lot '+w.id+' pour l’expédition.');
+ follow();await go(z.x,-2.8);
+ await cam(z.x+2.8,4.4,.2,z.x,.9,-5,1300);
+ const lbs=st.map(i=>{const l=label('exp. '+(i.e||'sans date'),'rgba(18,30,40,.92)',.7);l.position.set(i.m.position.x,1.9,i.m.position.z);scene.add(l);return l});
+ await sleep(1200);
+ cap(ok?'Règle FEFO respectée':'Attention : FEFO non respectée',ok?'Lot prioritaire sélectionné : '+w.n+' ('+w.id+').':'Le lot '+fe.id+' expire plus tôt ('+fe.e+').');
+ pulse=w.m;hl(w.m,true);await sleep(1600);pulse=null;w.m.scale.setScalar(1);hl(w.m,false);lbs.forEach(l=>scene.remove(l));
+ await tw(w.m,{y:1.5},300);await tw(w.m,{x:z.x,z:-2.8},450);await tw(w.m,{y:py()},250);carry=w.m;libere(w);
+ cap('Expédition','Le robot transporte « '+w.n+' » vers le quai d’expédition.');
+ lf(.3,500);follow();await go(12.2,4.5);await turn(-Math.PI/2);
+ carry=null;const ix=expN++%3;if(exped[ix])scene.remove(exped[ix]);exped[ix]=w.m;
+ await tw(w.m,{x:13.9+ix*1.3,y:.9,z:4.5},500);await tw(w.m,{y:.06},300);await lf(0,300);
+ w.st='sorti';refresh();log('SORTIE FEFO '+w.id+(ok?' · FEFO ok':' · hors FEFO'));
+ await sleep(400);
+}
+
+async function deplacerVersZone(zone){
+ const z=Z[zone];if(!z)return;
+ cap('Ordre robot','Le robot se déplace vers la Zone '+zone+' ('+z.n+').');
+ follow();await go(z.x,-2.8);
+ log('ROBOT en Zone '+zone);
+ await sleep(1200);
+}
+
+async function repos(){if(!atHome()){follow();await goHome()}await cam(...OV,1200);if(!Q.length)cap('En direct','En attente d’un clic sur « Enregistrer la réception » ou « Confirmer le prélèvement FEFO »…')}
+
+/* ===================== FILE D’ATTENTE ===================== */
+const Q=[],seenIds=new Set();
+let busy=false,pret=true;
+function push(ev){Q.push(ev);pump()}
+async function pump(){
+ if(busy||!pret)return;busy=true;
+ while(Q.length){
+  const ev=Q.shift();
+  try{
+   if(ev.deplacer)await deplacerVersZone(ev.z);
+   else if(ev.sortie)await sortie(ev);
+   else await entree(ev);
+  }catch(x){console.error(x)}
+ }
+ try{await repos()}catch(x){console.error(x)}
+ busy=false;if(Q.length)pump();
+}
+
+/* ===================== ADAPTATEUR DONNÉES ===================== */
+const f2=d=>String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+function nd(v){
+ if(v==null||v==='')return null;
+ if(v instanceof Date)return isNaN(v)?null:f2(v);
+ if(typeof v==='number'){const d=new Date(v>1e11?v:v*1000);return isNaN(d)?null:f2(d)}
+ v=String(v).trim();let m=v.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[3]+'/'+m[2]+'/'+m[1];
+ m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);if(m)return m[1].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[3];
+ return null;
+}
+
+function parseMeta(r){
+ const g=(...k)=>{for(const x of k)if(r[x]!=null&&r[x]!=='')return r[x]};
+ const nom=String(g('produit','product','nom','name','article')||'');
+ const zr=String(g('zone','Zone','emplacement')||'').toUpperCase().trim();
+ const t=/yaourt|yogh?urt|yogourt|lait/i.test(nom)?'y':/maca|p[aâ]te|pasta|biscuit/i.test(nom)?'m':/\beau\b|water|jus/i.test(nom)?'e':({A:'e',B:'y',C:'m',D:'d'})[zr]||'d';
+ const z=['A','B','C','D'].includes(zr)?zr:({e:'A',y:'B',m:'C',d:'D'})[t];
+ return{
+  rfid:String(g('rfid','uid','tag','id','tagId','epc')||'?'),
+  t,z,n:nom||Z[z].n,
+  e:nd(g('exp','expiration','date_expiration','expiry','dateExpiration','dlc','dateExp')),
+  act:String(g('action','type','mouvement','movement','operation','statut','status')||'').toLowerCase()
+ };
+}
+
+function surMouvement(r){
+ if(!r||typeof r!=='object')return;
+ const evId=r.id;
+ if(evId){if(seenIds.has(evId))return;seenIds.add(evId)}
+ if(r.deplacer&&r.zone){push({deplacer:true,z:r.zone});return}
+ const p=parseMeta(r);
+ push({rfid:p.rfid,t:p.t,z:p.z,n:p.n,e:p.e,sortie:/sort|out|exit|remov|pick|retir|prelev/.test(p.act)});
+}
+
+/* ===================== LIAISON DIRECTE AVEC LE SITE (SANS FIREBASE) ===================== */
+const bc=new BroadcastChannel('smartstock_3d_sync');
+bc.onmessage=(ev)=>surMouvement(ev.data);
+window.addEventListener('message',(ev)=>{if(ev.data&&(ev.data.action||ev.data.deplacer))surMouvement(ev.data)});
+window.addEventListener('storage',(ev)=>{
+ if(ev.key==='smartstock_3d_cmd'&&ev.newValue){
+  try{surMouvement(JSON.parse(ev.newValue))}catch{}
+ }
+});
+
+/* ===================== INITIALISATION ===================== */
+refresh();
+cap('En direct','En attente d’un clic sur « Enregistrer la réception » ou « Confirmer le prélèvement FEFO »…');
+
+$('re').onclick=()=>location.reload();
+$('sp').onclick=e=>{V.v=V.v===1?2:1;e.target.textContent='Vitesse ×'+V.v};
+
+const lp=new THREE.Vector3().copy(robot.position),fv=new THREE.Vector3(),fw=new THREE.Vector3();
+(function loop(){const t=performance.now();
+ const d=robot.position.distanceTo(lp);lp.copy(robot.position);wh.forEach(w=>w.rotation.x-=d/.24);
+ if(fol){camera.position.lerp(fv.set(robot.position.x+4,7.5,robot.position.z+10),.035);tgt.position.lerp(fw.set(robot.position.x,.4,robot.position.z-1),.08)}
+ camera.lookAt(tgt.position);
+ if(carry)carry.position.set(robot.position.x,py(),robot.position.z);
+ if(pulse)pulse.scale.setScalar(1.1+.05*Math.sin(t/140));
+ led.material.emissiveIntensity=Math.sin(t/200)>0?1:.25;
+ renderer.render(scene,camera);requestAnimationFrame(loop)})();
+</script>
+</body>
+</html>
