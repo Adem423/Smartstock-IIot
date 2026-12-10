@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartStock IIoT — Inventaire intelligent</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Écran de connexion sécurisé -->
+  <div id="login-screen" class="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">🏭 SmartStock IIoT</div>
+      <h2>Connexion Opérateur</h2>
+      <p>Authentifiez-vous avec votre compte Firebase pour accéder au dépôt.</p>
+      <form id="login-form">
+        <label>Email Firebase
+          <input type="email" id="login-email" placeholder="ademberriche237@gmail.com" required />
+        </label>
+        <label>Mot de passe
+          <input type="password" id="login-password" placeholder="••••••••" required />
+        </label>
+        <p id="login-error" class="login-error" style="display:none;"></p>
+        <button type="submit" class="btn-primary">Se connecter</button>
+      </form>
+    </div>
+  </div>
+  <div class="layout">
+    <!-- Barre latérale -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">🏭</div>
+        <div>
+          <div class="brand-title">SmartStock IIoT</div>
+          <div class="brand-sub">Inventaire intelligent</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="dashboard">🏠 Tableau de bord</button>
+        <button class="nav-btn" data-view="products">📦 Produits</button>
+        <button class="nav-btn" data-view="rfid">📡 Réception RFID</button>
+        <button class="nav-btn" data-view="picking">📤 Prélèvement</button>
+        <button class="nav-btn" data-view="robot">🤖 Robot</button>
+        <button class="nav-btn" data-view="history">🕒 Historique</button>
+      </nav>
+
+      <div class="profile">
+        <strong>Magasinier</strong>
+        <span>En ligne · Firebase Temps Réel</span>
+        <strong id="operator-email">Non connecté</strong>
+        <span id="security-state">Session verrouillée</span>
+      </div>
+
+    </aside>
+
+    <!-- Contenu principal -->
+    <main class="main">
+      <header class="topbar">
+        <h1 id="page-title">Tableau de bord</h1>
+        <span id="clock" class="clock">--:--</span>
+        <h1 id="page-title">Tableau de bord</h1>
+        <div class="topbar-actions">
+          <span id="clock" class="clock">--:--</span>
+          <button type="button" id="btn-lock" class="btn-sec">🔒 Verrouiller</button>
+          <button type="button" id="btn-logout" class="btn-sec">🚪 Déconnexion</button>
+        </div>
+      </header>
+
+      <!-- 1. TABLEAU DE BORD -->
+      <section id="view-dashboard" class="view active">
+        <div class="kpi-grid">
+          <div class="card"><span>Références produits</span><strong id="kpi-refs">0</strong></div>
+          <div class="card"><span>Unités en stock</span><strong id="kpi-units">0</strong></div>
+          <div class="card"><span>Expiration proche</span><strong id="kpi-alerts">0</strong></div>
+          <div class="card"><span>Robot mobile</span><strong id="kpi-robot">En attente</strong></div>
+        </div>
+
+        <h2 class="section-title">Répartition par zone</h2>
+        <div class="zone-grid">
+          <div class="zone-card zone-a"><span>Zone A · Boissons</span><strong id="zone-a-qty">0</strong></div>
+          <div class="zone-card zone-b"><span>Zone B · Réfrigéré</span><strong id="zone-b-qty">0</strong></div>
+          <div class="zone-card zone-c"><span>Zone C · Alimentaire</span><strong id="zone-c-qty">0</strong></div>
+          <div class="zone-card zone-d"><span>Zone D · Non alimentaire</span><strong id="zone-d-qty">0</strong></div>
+        </div>
+
+        <div id="alert-banner" class="alert-banner" style="display:none;">
+          <span id="alert-text"></span>
+          <button class="btn-primary" id="btn-go-fefo">Préparer un prélèvement FEFO</button>
+        </div>
+      </section>
+
+      <!-- 2. PRODUITS -->
+      <section id="view-products" class="view">
+        <div class="toolbar">
+          <input type="text" id="search-input" placeholder="Rechercher nom ou RFID..." />
+          <select id="zone-filter">
+            <option value="ALL">Toutes les zones</option>
+            <option value="A">Zone A · Boissons</option>
+            <option value="B">Zone B · Réfrigéré</option>
+            <option value="C">Zone C · Alimentaire</option>
+            <option value="D">Zone D · Non alimentaire</option>
+          </select>
+        </div>
+        <div class="table-box">
+          <table>
+            <thead>
+              <tr>
+                <th>Produit</th><th>RFID</th><th>Zone</th>
+                <th>Catégorie</th><th>Quantité</th><th>Expiration</th><th>Statut</th>
+              </tr>
+            </thead>
+            <tbody id="products-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. RÉCEPTION RFID (uniquement les 3 badges ESP32) -->
+      <section id="view-rfid" class="view">
+        <div class="card form-card">
+          <h2>Réception des marchandises (RFID)</h2>
+          <form id="rfid-form">
+            <label>Identifiant RFID (ESP32)
+              <select id="rfid-id" required>
+                <option value="82080202" selected>82080202 · Yaourt (Zone B)</option>
+                <option value="3210FA05">3210FA05 · Makarouna (Zone C)</option>
+                <option value="59ABAA29">59ABAA29 · eau (Zone A)</option>
+              </select>
+            </label>
+            <label>Produit
+              <input type="text" id="rfid-name" value="Yaourt" required />
+            </label>
+            <label>Quantité reçue
+              <input type="number" id="rfid-qty" value="1" min="1" required />
+            </label>
+            <label>Zone de destination
+              <select id="rfid-zone">
+                <option value="A">Zone A · Boissons</option>
+                <option value="B" selected>Zone B · Réfrigéré</option>
+                <option value="C">Zone C · Alimentaire</option>
+                <option value="D">Zone D · Non alimentaire</option>
+              </select>
+            </label>
+            <label>Date d'expiration
+              <input type="date" id="rfid-exp" />
+            </label>
+            <button type="submit" class="btn-green">Enregistrer la réception</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 4. PRÉLÈVEMENT FEFO -->
+      <section id="view-picking" class="view">
+        <div class="card form-card">
+          <h2>Demande de prélèvement (FEFO)</h2>
+          <form id="pick-form">
+            <label>Référence demandée
+              <select id="pick-product"></select>
+            </label>
+            <label>Quantité demandée
+              <input type="number" id="pick-qty" value="1" min="1" required />
+            </label>
+            <div id="fefo-preview" class="fefo-box">Sélection FEFO automatique...</div>
+            <button type="submit" class="btn-primary">Confirmer le prélèvement FEFO</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 5. ROBOT -->
+      <section id="view-robot" class="view">
+        <div class="card form-card">
+          <h2>Supervision du robot ESP32</h2>
+          <p>Statut actuel : <strong id="robot-status-text">En attente</strong> · Position : <strong id="robot-zone-text">BASE</strong></p>
+          <label>Choisir la zone cible
+            <select id="robot-target-zone">
+              <option value="A">Zone A · Boissons</option>
+              <option value="B" selected>Zone B · Réfrigéré</option>
+              <option value="C">Zone C · Alimentaire</option>
+              <option value="D">Zone D · Non alimentaire</option>
+            </select>
+          </label>
+          <button id="btn-dispatch-robot" class="btn-primary">Envoyer l'ordre de déplacement</button>
+        </div>
+      </section>
+
+      <!-- 6. HISTORIQUE -->
+      <section id="view-history" class="view">
+        <div class="table-box">
+          <table>
+            <thead>
+              <tr>
+                <th>Produit</th><th>Type</th><th>Zone</th><th>Date</th><th>Quantité</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const ESP32_BADGES = {
+      "82080202": { nom: "Yaourt", zone: "B" },
+      "3210FA05": { nom: "Makarouna", zone: "C" },
+      "59ABAA29": { nom: "eau", zone: "A" }
+    };
+    const rfidSelect = document.getElementById("rfid-id");
+    rfidSelect?.addEventListener("change", () => {
+      const info = ESP32_BADGES[rfidSelect.value];
+      if (!info) return;
+      document.getElementById("rfid-name").value = info.nom;
+      document.getElementById("rfid-zone").value = info.zone;
+    });
+  </script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
