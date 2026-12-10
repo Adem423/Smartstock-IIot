@@ -1,0 +1,12 @@
+{
+  "rules": {
+    ".read": "auth.uid === 'UID_ESP32' || auth.uid === 'UID_WEB'",
+    ".write": "auth.uid === 'UID_ESP32' || auth.uid === 'UID_WEB'",
+    "mouvements": { ".indexOn": ["date"] },
+    "produits": {
+      "$tag": {
+        "stock": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+      }
+    }
+  }
+}
